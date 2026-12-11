@@ -1,0 +1,214 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}车辆入场 - {{ SITE_NAME }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-lg-7">
+            <div class="card">
+                <div class="card-header">
+                    <i class="bi bi-camera-video"></i> 摄像头抓拍 · 车辆入场
+                </div>
+                <div class="card-body text-center">
+                    <div class="video-frame">
+                        <video id="video" autoplay playsinline muted></video>
+                    </div>
+                    <canvas id="canvas" style="display:none"></canvas>
+
+                    <div class="mt-3 d-flex justify-content-center gap-2 flex-wrap">
+                        <button id="btnOpenCam" class="btn btn-primary">
+                            <i class="bi bi-camera"></i> 开启摄像头
+                        </button>
+                        <button id="btnCapture" class="btn btn-success" disabled>
+                            <i class="bi bi-camera-fill"></i> 抓拍识别
+                        </button>
+                        <button id="btnStopCam" class="btn btn-outline-secondary" disabled>
+                            <i class="bi bi-stop-circle"></i> 关闭摄像头
+                        </button>
+                        <label class="btn btn-outline-info">
+                            <i class="bi bi-image"></i> 上传图片识别
+                            <input type="file" id="fileInput" accept="image/*" class="d-none">
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card">
+                <div class="card-header"><i class="bi bi-card-text"></i> 识别结果</div>
+                <div class="card-body">
+                    <div id="resultBox" class="text-center text-muted py-5">
+                        <i class="bi bi-eye" style="font-size:3rem"></i>
+                        <div>请先开启摄像头并抓拍</div>
+                    </div>
+
+                    <div id="resultDetail" class="d-none">
+                        <div class="row g-3">
+                            <div class="col-12 text-center">
+                                <img id="previewImg" class="rounded" style="max-width:100%;max-height:220px">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label fw-bold">识别车牌号</label>
+                                <input type="text" id="plateInput" class="form-control form-control-lg text-center fw-bold"
+                                       style="letter-spacing:4px">
+                                <div class="form-text">可手动修正车牌（如识别错误）</div>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label">置信度</label>
+                                <div id="confBar" class="progress h-100">
+                                    <div class="progress-bar" style="width:0%"></div>
+                                </div>
+                                <small id="confText" class="text-muted">—</small>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label">识别耗时</label>
+                                <div id="elapsedText">— ms</div>
+                            </div>
+                        </div>
+
+                        <div id="lowConfWarn" class="alert alert-warning mt-3 d-none">
+                            <i class="bi bi-exclamation-triangle"></i> 识别置信度较低，请核对车牌后确认入场。
+                        </div>
+
+                        <button id="btnConfirm" class="btn btn-primary w-100 mt-3 btn-lg">
+                            <i class="bi bi-check-circle"></i> 确认为入场
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mt-3">
+                <div class="card-header"><i class="bi bi-info-circle"></i> 入场规则</div>
+                <ul class="list-group list-group-flush small">
+                    <li class="list-group-item">同车牌 60 秒内重复请求视为幂等</li>
+                    <li class="list-group-item">已有在场记录再次入场记为异常</li>
+                    <li class="list-group-item">车位已满时拒绝入场</li>
+                    <li class="list-group-item">识别置信度低于阈值会提示核对</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+{# 入场成功弹窗 #}
+<div class="modal fade" id="okModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title"><i class="bi bi-check-circle"></i> 入场成功</h5>
+                <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body text-center py-4">
+                <div class="display-6 fw-bold text-primary" id="okPlate">—</div>
+                <p class="text-muted mt-2">入场时间：<span id="okTime">—</span></p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-primary" data-bs-dismiss="modal">继续</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+let stream = null;
+let currentPhotoPath = '';
+
+document.getElementById('btnOpenCam').onclick = async () => {
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+        video.srcObject = stream;
+        document.getElementById('btnOpenCam').disabled = true;
+        document.getElementById('btnCapture').disabled = false;
+        document.getElementById('btnStopCam').disabled = false;
+    } catch (e) {
+        showToast('摄像头开启失败（请用 http://127.0.0.1 访问）: ' + e.message, 'error');
+    }
+};
+document.getElementById('btnStopCam').onclick = () => {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    video.srcObject = null; stream = null;
+    document.getElementById('btnOpenCam').disabled = false;
+    document.getElementById('btnCapture').disabled = true;
+    document.getElementById('btnStopCam').disabled = true;
+};
+
+// 抓拍
+document.getElementById('btnCapture').onclick = () => {
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    canvas.toBlob(uploadImage, 'image/jpeg', 0.9);
+};
+// 上传图片
+document.getElementById('fileInput').onchange = (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    uploadImage(f);
+};
+
+async function uploadImage(blob) {
+    showToast('正在识别...', 'info');
+    const fd = new FormData();
+    fd.append('image', blob, 'capture.jpg');
+    const csrf = document.cookie.match(/csrftoken=([^;]+)/)[1];
+    const resp = await fetch('/entry/recognize/', { method: 'POST', body: fd,
+        credentials: 'same-origin', headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' } });
+    const json = await resp.json();
+    if (!json.status) { showToast(json.error || '识别失败', 'error'); return; }
+    renderResult(json.data);
+}
+
+function renderResult(d) {
+    document.getElementById('resultBox').classList.add('d-none');
+    document.getElementById('resultDetail').classList.remove('d-none');
+    document.getElementById('previewImg').src = d.photo_url;
+    document.getElementById('plateInput').value = d.plate || '';
+    document.getElementById('confText').textContent = `置信度 ${(d.confidence*100).toFixed(1)}%`;
+    document.querySelector('#confBar .progress-bar').style.width = (d.confidence*100) + '%';
+    document.querySelector('#confBar .progress-bar').classList.toggle('bg-danger', d.is_low_conf);
+    document.querySelector('#confBar .progress-bar').classList.toggle('bg-success', !d.is_low_conf);
+    document.getElementById('elapsedText').textContent = d.elapsed + ' ms';
+    document.getElementById('lowConfWarn').classList.toggle('d-none', !d.is_low_conf);
+    currentPhotoPath = d.photo_path;
+}
+
+// 确认入场
+document.getElementById('btnConfirm').onclick = async () => {
+    const plate = document.getElementById('plateInput').value.trim().toUpperCase();
+    if (!plate) { showToast('车牌不能为空', 'warning'); return; }
+    const csrf = document.cookie.match(/csrftoken=([^;]+)/)[1];
+    const fd = new FormData();
+    fd.append('plate', plate);
+    fd.append('photo_path', currentPhotoPath);
+    fd.append('photo_url', document.getElementById('previewImg').src);
+    fd.append('confidence', document.getElementById('confText').textContent.match(/([\d.]+)/)?.[1] || 0);
+    // 标记是否人工修正
+    const isManual = plate !== document.getElementById('plateInput').dataset.auto || false;
+    fd.append('manual', isManual ? '1' : '0');
+
+    const resp = await fetch('/entry/record/', { method: 'POST', body: fd, credentials: 'same-origin',
+        headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' } });
+    const json = await resp.json();
+    if (json.status) {
+        showToast(json.msg || '入场成功', 'success');
+        const modEl = document.getElementById('okModal');
+        document.getElementById('okPlate').textContent = json.data.plate;
+        document.getElementById('okTime').textContent = json.data.entry_time;
+        new bootstrap.Modal(modEl).show();
+        // 重置
+        document.getElementById('resultDetail').classList.add('d-none');
+        document.getElementById('resultBox').classList.remove('d-none');
+    } else {
+        showToast(json.error, 'error');
+    }
+};
+// 车牌输入变化视为人工修正
+document.getElementById('plateInput').addEventListener('input', function() {
+    this.dataset.auto = 'false';
+});
+</script>
+{% endblock %}

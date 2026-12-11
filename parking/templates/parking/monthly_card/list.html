@@ -1,0 +1,200 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}月卡管理 - {{ SITE_NAME }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="search-bar d-flex flex-wrap gap-2 align-items-end">
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addModal">
+            <i class="bi bi-plus-circle"></i> 新增月卡
+        </button>
+        <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#importModal">
+            <i class="bi bi-file-earmark-excel"></i> Excel 批量导入
+        </button>
+        <small class="text-muted ms-auto">今日：{{ today|date:"Y-m-d" }}</small>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><i class="bi bi-calendar-check"></i> 月卡列表</div>
+        <div class="card-body p-0">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>车辆</th><th>生效日</th><th>到期日</th>
+                        <th>金额</th><th>状态</th><th>操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for c in page %}
+                    <tr>
+                        <td>
+                            <strong>{{ c.vehicle.plate }}</strong>
+                            <small class="text-muted"> · {{ c.vehicle.owner|default:"未知" }}</small>
+                        </td>
+                        <td>{{ c.start_date }}</td>
+                        <td>{{ c.end_date }}</td>
+                        <td>¥{{ c.amount }}</td>
+                        <td>
+                            {% if c.status == 1 %}
+                                {% if c.start_date <= today and c.end_date >= today %}
+                                    <span class="badge badge-monthly">有效中</span>
+                                {% else %}
+                                    <span class="badge bg-warning text-dark">待生效</span>
+                                {% endif %}
+                            {% elif c.status == 2 %}
+                                <span class="badge bg-secondary">已过期</span>
+                            {% else %}
+                                <span class="badge bg-secondary">已失效</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-danger" onclick="doDelete({{ c.id }})">
+                                <i class="bi bi-trash"></i> 删除
+                            </button>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="6" class="empty-state">
+                        <i class="bi bi-inbox"></i><div>暂无月卡记录</div>
+                    </td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    {% if page.has_other_pages %}
+    <nav class="mt-3"><ul class="pagination justify-content-center">
+        {% if page.has_previous %}
+            <li class="page-item"><a class="page-link" href="?page={{ page.previous_page_number }}">上一页</a></li>
+        {% endif %}
+        <li class="page-item active"><span class="page-link">{{ page.number }}/{{ page.paginator.num_pages }}</span></li>
+        {% if page.has_next %}
+            <li class="page-item"><a class="page-link" href="?page={{ page.next_page_number }}">下一页</a></li>
+        {% endif %}
+    </ul></nav>
+    {% endif %}
+</div>
+
+{# 新增月卡弹窗 #}
+<div class="modal fade" id="addModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form id="addForm" method="post">
+                {% csrf_token %}
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-plus-circle"></i> 新增月卡</h5>
+                    <button class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">车辆 *</label>
+                        <select name="vehicle" class="form-select" required>
+                            <option value="">请选择车辆</option>
+                            {% for v in vehicle_list %}
+                                <option value="{{ v.id }}">{{ v.plate }} - {{ v.owner|default:"未知" }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <label class="form-label">生效日期 *</label>
+                            <input type="date" name="start_date" class="form-control" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">到期日期 *</label>
+                            <input type="date" name="end_date" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="row g-3 mt-1">
+                        <div class="col-6">
+                            <label class="form-label">金额(元)</label>
+                            <input type="number" name="amount" class="form-control" step="0.01" value="100">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">状态</label>
+                            <select name="status" class="form-select">
+                                <option value="1">有效</option>
+                                <option value="0">已失效</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button class="btn btn-primary" type="submit">保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{# Excel 导入弹窗 #}
+<div class="modal fade" id="importModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form id="importForm" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-file-earmark-excel"></i> Excel 批量导入月卡</h5>
+                    <button class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted small">Excel 表头格式：<br>
+                        <code>车牌号 | 生效日期 | 到期日期 | 金额</code></p>
+                    <p class="text-danger small">注意：车辆档案中无该车牌的会被跳过；已有有效月卡的会被跳过并统计。</p>
+                    <input type="file" name="file" class="form-control" accept=".xlsx,.xls" required>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button class="btn btn-primary" type="submit">开始导入</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// 新增月卡 Ajax
+document.getElementById('addForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    const data = new FormData(this);
+    const csrf = document.cookie.match(/csrftoken=([^;]+)/)[1];
+    fetch('/monthly-card/save/', { method: 'POST', body: data, credentials: 'same-origin',
+        headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' } })
+    .then(r => r.json()).then(json => {
+        if (json.status) { showToast('月卡已添加', 'success'); setTimeout(() => location.reload(), 500); }
+        else showToast(json.error || '添加失败', 'error');
+    });
+});
+
+// Excel 导入
+document.getElementById('importForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    const data = new FormData(this);
+    const csrf = document.cookie.match(/csrftoken=([^;]+)/)[1];
+    fetch('/monthly-card/import/', { method: 'POST', body: data, credentials: 'same-origin',
+        headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' } })
+    .then(r => r.json()).then(json => {
+        if (json.status) {
+            showToast(`新增 ${json.data.success} 条 · 跳过 ${json.data.skip_vehicle + json.data.skip_exist} 条`, 'success');
+            setTimeout(() => location.reload(), 800);
+        } else showToast(json.error || '导入失败', 'error');
+    });
+});
+
+// 删除
+window.doDelete = async function(id) {
+    if (!(await confirmDialog('删除月卡', '确定删除该月卡？'))) return;
+    const csrf = document.cookie.match(/csrftoken=([^;]+)/)[1];
+    fetch(`/monthly-card/delete/${id}/`, { method: 'POST', credentials: 'same-origin',
+        headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' } })
+    .then(r => r.json()).then(json => {
+        if (json.status) { showToast('已删除', 'success'); setTimeout(() => location.reload(), 400); }
+        else showToast(json.error, 'error');
+    });
+};
+</script>
+{% endblock %}

@@ -1,0 +1,88 @@
+{# ===== 登录页（不继承母版，独立布局）===== #}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>登录 - {{ SITE_NAME }}</title>
+    {% load static %}
+    <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
+    <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.css' %}">
+    <link rel="stylesheet" href="{% static 'css/base.css' %}">
+</head>
+<body>
+<div class="login-bg">
+    <div class="card login-card shadow-lg">
+        <div class="login-header">
+            <h4 class="mb-1"><i class="bi bi-p-square-fill"></i> {{ SITE_NAME }}</h4>
+            <p class="mb-0 opacity-75 small">智慧停车 · 管理端</p>
+        </div>
+        <div class="card-body p-4">
+            <form id="loginForm" method="post" autocomplete="off">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.GET.next|default:'' }}">
+                <div class="mb-3">
+                    <label class="form-label"><i class="bi bi-person"></i> 用户名</label>
+                    <input type="text" name="username" class="form-control" placeholder="admin" required autofocus>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label"><i class="bi bi-lock"></i> 密码</label>
+                    <input type="password" name="password" class="form-control" placeholder="••••••••" required>
+                </div>
+                {# 图片验证码 —— 手动渲染，不依赖 captcha 模板标签库 #}
+                <div class="mb-3">
+                    <label class="form-label"><i class="bi bi-shield-check"></i> 验证码</label>
+                    <div class="d-flex gap-2 align-items-center">
+                        <input type="text" name="captcha" class="form-control" placeholder="请输入验证码" required maxlength="4" style="max-width:140px">
+                        <input type="hidden" name="captcha_0" id="captchaHash" value="{{ captcha_hash }}">
+                        <img id="captchaImg" src="/captcha/image/{{ captcha_hash }}/" alt="验证码"
+                             style="height:42px;border-radius:4px;cursor:pointer" title="点击刷新">
+                        <button type="button" id="refreshCaptcha" class="btn btn-outline-secondary btn-sm" title="刷新">
+                            <i class="bi bi-arrow-clockwise"></i>
+                        </button>
+                    </div>
+                </div>
+                <div id="loginError" class="alert alert-danger d-none small py-2 mb-3"></div>
+                <button type="submit" class="btn btn-primary w-100 py-2">
+                    <i class="bi bi-box-arrow-in-right"></i> 登录
+                </button>
+                <p class="text-muted small text-center mt-3 mb-0">
+                    演示账号：admin / admin123<br>收费员：clerk / clerk123
+                </p>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
+<script>
+async function refreshCaptcha() {
+    const resp = await fetch('/captcha/refresh/', { credentials: 'same-origin' });
+    const json = await resp.json();
+    if (json.status) {
+        document.getElementById('captchaHash').value = json.hashkey;
+        document.getElementById('captchaImg').src = json.image_url;
+    }
+}
+document.getElementById('refreshCaptcha').onclick = refreshCaptcha;
+document.getElementById('captchaImg').onclick = refreshCaptcha;
+
+document.getElementById('loginForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const err = document.getElementById('loginError');
+    err.classList.add('d-none');
+    const data = new FormData(this);
+    const resp = await fetch('/login/', { method: 'POST', body: data, credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    const json = await resp.json();
+    if (json.status) {
+        window.location.href = (json.data && json.data.redirect) || '/dashboard/';
+    } else {
+        err.textContent = json.error || '登录失败';
+        err.classList.remove('d-none');
+        refreshCaptcha();
+    }
+});
+</script>
+</body>
+</html>

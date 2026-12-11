@@ -1,0 +1,227 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}车辆档案 - {{ SITE_NAME }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    {# 搜索栏 #}
+    <div class="search-bar d-flex flex-wrap gap-2 align-items-end">
+        <form class="d-flex gap-2 flex-grow-1" method="get">
+            <div class="flex-grow-1">
+                <input type="text" name="keyword" class="form-control" placeholder="搜索 车牌号 / 车主 / 手机号" value="{{ keyword }}">
+            </div>
+            <button class="btn btn-primary"><i class="bi bi-search"></i> 搜索</button>
+            <a class="btn btn-outline-secondary" href="{% url 'parking:vehicle_list' %}"><i class="bi bi-arrow-counterclockwise"></i> 重置</a>
+        </form>
+        <button class="btn btn-success" id="btnAdd">
+            <i class="bi bi-plus-circle"></i> 新增车辆
+        </button>
+    </div>
+
+    {# 表格 #}
+    <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span><i class="bi bi-car-front"></i> 车辆档案（共 {{ vehicle_count }} 辆）</span>
+        </div>
+        <div class="card-body p-0">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>车牌</th><th>车主</th><th>手机号</th><th>车型</th>
+                        <th>状态</th><th>有效月卡</th><th>创建时间</th><th style="width:180px">操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for v in page %}
+                    <tr>
+                        <td><strong>{{ v.plate }}</strong></td>
+                        <td>{{ v.owner|default:"—" }}</td>
+                        <td>{{ v.phone|default:"—" }}</td>
+                        <td>{{ v.get_vehicle_type_display }}</td>
+                        <td>
+                            {% if v.status %}
+                                <span class="badge bg-success">启用</span>
+                            {% else %}
+                                <span class="badge bg-secondary">停用</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if v.has_active_monthly_card %}
+                                <span class="badge badge-monthly">有</span>
+                            {% else %}
+                                <span class="text-muted">—</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ v.created_at|date:"Y-m-d H:i" }}</td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-primary"
+                                    data-id="{{ v.id }}" data-plate="{{ v.plate }}"
+                                    data-owner="{{ v.owner }}" data-phone="{{ v.phone }}"
+                                    data-type="{{ v.vehicle_type }}" data-status="{{ v.status }}"
+                                    onclick="editVehicle(this)">
+                                <i class="bi bi-pencil"></i> 编辑
+                            </button>
+                            <button class="btn btn-sm btn-outline-danger" onclick="deleteVehicle({{ v.id }}, '{{ v.plate }}')">
+                                <i class="bi bi-trash"></i> 删除
+                            </button>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="8" class="empty-state">
+                        <i class="bi bi-inbox"></i>
+                        <div>暂无车辆数据</div>
+                    </td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    {# 分页 #}
+    <div class="pagination-wrapper">
+        <div class="page-info">第 {{ page.number }} / {{ page.paginator.num_pages }} 页 · 共 {{ page.paginator.count }} 条</div>
+        {% if page.has_other_pages %}
+        <nav><ul class="pagination mb-0">
+            {% if page.has_previous %}
+                <li class="page-item"><a class="page-link" href="?keyword={{ keyword }}&page=1">首页</a></li>
+                <li class="page-item"><a class="page-link" href="?keyword={{ keyword }}&page={{ page.previous_page_number }}">上一页</a></li>
+            {% endif %}
+            <li class="page-item active"><span class="page-link">{{ page.number }}</span></li>
+            {% if page.has_next %}
+                <li class="page-item"><a class="page-link" href="?keyword={{ keyword }}&page={{ page.next_page_number }}">下一页</a></li>
+                <li class="page-item"><a class="page-link" href="?keyword={{ keyword }}&page={{ page.paginator.num_pages }}">末页</a></li>
+            {% endif %}
+        </ul></nav>
+        {% endif %}
+    </div>
+</div>
+
+{# ===== 新增/编辑弹窗（共用）===== #}
+<div class="modal fade" id="vehicleModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalTitle"><i class="bi bi-plus-circle"></i> 新增车辆</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="vehicleForm" enctype="multipart/form-data">
+                    {% csrf_token %}
+                    <input type="hidden" name="_method" value="post">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">车牌号 <span class="text-danger">*</span></label>
+                            <input type="text" name="plate" id="f_plate" class="form-control" placeholder="如: 京A12345" required>
+                            <small class="text-muted">格式：省份+字母+5~6位</small>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">车主</label>
+                            <input type="text" name="owner" id="f_owner" class="form-control">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">手机号</label>
+                            <input type="text" name="phone" id="f_phone" class="form-control" maxlength="11">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">车型</label>
+                            <select name="vehicle_type" id="f_vehicle_type" class="form-select">
+                                {% for vtype, vname in vehicle_types %}
+                                    <option value="{{ vtype }}">{{ vname }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">状态</label>
+                            <select name="status" id="f_status" class="form-select">
+                                <option value="1">启用</option>
+                                <option value="0">停用</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">车辆照片</label>
+                            <input type="file" name="photo" id="f_photo" class="form-control" accept="image/*">
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button class="btn btn-primary" id="btnSubmit">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const modal = new bootstrap.Modal(document.getElementById('vehicleModal'));
+let editingId = null;
+
+function openAdd() {
+    editingId = null;
+    document.getElementById('modalTitle').innerHTML = '<i class="bi bi-plus-circle"></i> 新增车辆';
+    document.getElementById('vehicleForm').reset();
+    modal.show();
+}
+window.editVehicle = function(btn) {
+    // 直接从按钮的 data-* 属性回填（不再依赖异步 fetch / 全局 event）
+    editingId = btn.dataset.id;
+    document.getElementById('modalTitle').innerHTML = '<i class="bi bi-pencil"></i> 编辑车辆';
+    document.getElementById('f_plate').value = btn.dataset.plate || '';
+    document.getElementById('f_owner').value = btn.dataset.owner || '';
+    document.getElementById('f_phone').value = btn.dataset.phone || '';
+    document.getElementById('f_vehicle_type').value = btn.dataset.type || 'sedan';
+    document.getElementById('f_status').value = btn.dataset.status || '1';
+    document.getElementById('f_plate').dataset.auto = 'false';  // 编辑时车牌视为已人工确认，不弹重复提示
+    modal.show();
+};
+
+function doSave() {
+    const form = document.getElementById('vehicleForm');
+    const url = editingId ? `/vehicle/save/${editingId}/` : '/vehicle/save/';
+    const data = new FormData(form);
+    // AJAX 提交（带 FormData + CSRF）
+    const csrf = document.cookie.match(/csrftoken=([^;]+)/)?.[1] || '';
+    fetch(url, {
+        method: 'POST', body: data, credentials: 'same-origin',
+        headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' }
+    }).then(r => r.json()).then(json => {
+        if (json.status) {
+            modal.hide();
+            showToast('保存成功', 'success');
+            setTimeout(() => location.reload(), 600);
+        } else {
+            if (json.errors) renderFormErrors(form, json.errors);
+            else showToast(json.error || '保存失败', 'error');
+        }
+    });
+}
+document.getElementById('btnSubmit').onclick = doSave;
+document.getElementById('btnAdd').onclick = openAdd;
+
+window.deleteVehicle = async function(id, plate) {
+    if (!(await confirmDialog('删除确认', `确定要删除车辆 ${plate} 吗？此操作不可撤销。`))) return;
+    const csrf = document.cookie.match(/csrftoken=([^;]+)/)?.[1] || '';
+    fetch(`/vehicle/delete/${id}/`, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' }
+    }).then(r => r.json()).then(json => {
+        if (json.status) { showToast('已删除', 'success'); setTimeout(() => location.reload(), 500); }
+        else showToast(json.error || '删除失败', 'error');
+    });
+};
+
+// 前端车牌实时校验
+document.getElementById('f_plate').addEventListener('blur', function() {
+    const plate = this.value.trim().toUpperCase();
+    if (!plate) return;
+    fetch(`/vehicle/check-plate/?plate=${encodeURIComponent(plate)}`)
+        .then(r => r.json()).then(json => {
+            if (json.data.exists && editingId === null) {
+                showToast('该车牌已存在', 'warning');
+            }
+        });
+});
+</script>
+{% endblock %}

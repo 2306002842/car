@@ -1,0 +1,84 @@
+{# ===== 母版模板：顶部导航 + 下拉菜单 + 本地化资源 ===== #}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}{{ SITE_NAME }}{% endblock %}</title>
+    {# 本地化 Bootstrap 5.3.3 #}
+    <link rel="stylesheet" href="{% load static %}{% static 'vendor/bootstrap/bootstrap.min.css' %}">
+    {# Bootstrap Icons #}
+    <link rel="stylesheet" href="{% load static %}{% static 'vendor/bootstrap-icons/font/bootstrap-icons.css' %}">
+    {# 自定义样式 #}
+    <link rel="stylesheet" href="{% load static %}{% static 'css/base.css' %}">
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+
+{% if user.is_authenticated %}
+    {# ===== 顶部导航 ===== #}
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm sticky-top">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="/dashboard/">
+                <span class="navbar-logo-circle">P</span>{{ SITE_NAME }}
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#topNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="topNav">
+                <ul class="navbar-nav me-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="/dashboard/"><i class="bi bi-speedometer2"></i> 数据看板</a>
+                    </li>
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">
+                            <i class="bi bi-cpu"></i> 业务操作
+                        </a>
+                        <ul class="dropdown-menu">
+                            <li><a class="dropdown-item" href="/entry/"><i class="bi bi-box-arrow-in-left"></i> 车辆入场</a></li>
+                            <li><a class="dropdown-item" href="/exit/"><i class="bi bi-box-arrow-right"></i> 车辆出场</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="/record/"><i class="bi bi-journal-text"></i> 停车记录</a></li>
+                            <li><a class="dropdown-item" href="/anomaly/"><i class="bi bi-exclamation-triangle"></i> 异常台账</a></li>
+                        </ul>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/vehicle/"><i class="bi bi-car-front"></i> 车辆档案</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/monthly-card/"><i class="bi bi-calendar-check"></i> 月卡管理</a>
+                    </li>
+                </ul>
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">
+                            <i class="bi bi-person-circle"></i> {{ user.username }}
+                            {% if user.is_staff %}<span class="badge bg-warning text-dark ms-1">管理员</span>{% else %}<span class="badge bg-secondary ms-1">收费员</span>{% endif %}
+                        </a>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            {% if user.is_staff %}
+                            <li><a class="dropdown-item" href="/admin/" target="_blank"><i class="bi bi-tools"></i> 系统后台</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            {% endif %}
+                            <li><a class="dropdown-item" href="/logout/"><i class="bi bi-box-arrow-right"></i> 退出登录</a></li>
+                        </ul>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+{% endif %}
+
+{# ===== 主内容区 ===== #}
+<main class="main-container">
+    {% block content %}{% endblock %}
+</main>
+
+{# ===== 本地化 JS ===== #}
+<script src="{% load static %}{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
+<script src="{% load static %}{% static 'vendor/echarts/echarts.min.js' %}"></script>
+<script src="{% load static %}{% static 'js/base.js' %}"></script>
+{% block extra_js %}{% endblock %}
+
+</body>
+</html>

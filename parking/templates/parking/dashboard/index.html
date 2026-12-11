@@ -1,0 +1,134 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}数据看板 - {{ SITE_NAME }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    {# 指标卡 #}
+    <div class="row g-3 mb-4">
+        <div class="col-md-4 col-lg-2">
+            <div class="metric-card grad-1">
+                <div><div class="metric-label">今日入场</div><div class="metric-value">{{ metrics.entry_count }}</div></div>
+                <i class="bi bi-box-arrow-in-left metric-icon"></i>
+            </div>
+        </div>
+        <div class="col-md-4 col-lg-2">
+            <div class="metric-card grad-2">
+                <div><div class="metric-label">今日出场</div><div class="metric-value">{{ metrics.exit_count }}</div></div>
+                <i class="bi bi-box-arrow-right metric-icon"></i>
+            </div>
+        </div>
+        <div class="col-md-4 col-lg-2">
+            <div class="metric-card grad-3">
+                <div><div class="metric-label">在场车辆</div><div class="metric-value">{{ metrics.parking_count }}/{{ metrics.capacity }}</div></div>
+                <i class="bi bi-car-front metric-icon"></i>
+            </div>
+        </div>
+        <div class="col-md-4 col-lg-2">
+            <div class="metric-card grad-4">
+                <div><div class="metric-label">车位占用率</div><div class="metric-value">{{ metrics.usage_rate }}%</div></div>
+                <i class="bi bi-speedometer metric-icon"></i>
+            </div>
+        </div>
+        <div class="col-md-4 col-lg-2">
+            <div class="metric-card grad-5">
+                <div><div class="metric-label">今日收入</div><div class="metric-value">¥{{ metrics.today_income|floatformat:2 }}</div></div>
+                <i class="bi bi-cash-stack metric-icon"></i>
+            </div>
+        </div>
+        <div class="col-md-4 col-lg-2">
+            <div class="metric-card grad-6">
+                <div><div class="metric-label">待处理异常</div><div class="metric-value">{{ metrics.pending_anomaly }}</div></div>
+                <i class="bi bi-exclamation-triangle metric-icon"></i>
+            </div>
+        </div>
+    </div>
+
+    {# 图表区 #}
+    <div class="row g-3">
+        <div class="col-lg-8">
+            <div class="card"><div class="card-header"><i class="bi bi-graph-up-arrow"></i> 近 7 日收入与入场趋势</div>
+                <div class="card-body"><div id="chartTrend" class="chart-box"></div></div></div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card"><div class="card-header"><i class="bi bi-pie-chart-fill"></i> 车型分布</div>
+                <div class="card-body"><div id="chartPie" class="chart-box"></div></div></div>
+        </div>
+        <div class="col-12">
+            <div class="card"><div class="card-header"><i class="bi bi-bar-chart-fill"></i> 24 小时进场分布</div>
+                <div class="card-body"><div id="chartHour" class="chart-box"></div></div></div>
+        </div>
+    </div>
+</div>
+
+{# 数据注入给 JS #}
+<script>
+const DASHBOARD_DATA = {
+    metrics: {{ metrics_json }},
+    charts: {{ charts_json }}
+};
+</script>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', renderCharts);
+window.addEventListener('resize', () => {
+    ['chartTrend', 'chartPie', 'chartHour'].forEach(id => {
+        const inst = echarts.getInstanceByDom(document.getElementById(id));
+        if (inst) inst.resize();
+    });
+});
+
+function renderCharts() {
+    const c = DASHBOARD_DATA.charts;
+
+    // ===== 折线图：近 7 日收入趋势 =====
+    const trendChart = echarts.init(document.getElementById('chartTrend'));
+    trendChart.setOption({
+        tooltip: { trigger: 'axis' },
+        legend: { data: ['收入(元)', '入场数'] },
+        grid: { left: 50, right: 30, top: 40, bottom: 30 },
+        xAxis: { type: 'category', data: c.days },
+        yAxis: [
+            { type: 'value', name: '收入(元)' },
+            { type: 'value', name: '入场数' }
+        ],
+        series: [
+            { name: '收入(元)', type: 'line', smooth: true, data: c.income,
+              itemStyle: { color: '#1a73e8' }, areaStyle: { color: 'rgba(26,115,232,0.15)' } },
+            { name: '入场数', type: 'bar', yAxisIndex: 1, data: c.entry_7d,
+              itemStyle: { color: '#ff9800' } }
+        ]
+    });
+
+    // ===== 饼图：车型分布 =====
+    const pieChart = echarts.init(document.getElementById('chartPie'));
+    pieChart.setOption({
+        tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+        legend: { bottom: 0 },
+        series: [{
+            type: 'pie', radius: ['40%', '70%'], center: ['50%', '45%'],
+            label: { formatter: '{b}\n{c}' },
+            data: c.vehicle_type.length ? c.vehicle_type : [{ name: '暂无数据', value: 0 }]
+        }]
+    });
+
+    // ===== 柱状图：24 小时进场 =====
+    const hourChart = echarts.init(document.getElementById('chartHour'));
+    hourChart.setOption({
+        tooltip: { trigger: 'axis' },
+        grid: { left: 50, right: 20, top: 20, bottom: 40 },
+        xAxis: { type: 'category', data: c.hour_labels.map(h => h + ':00'), axisLabel: { interval: 1 } },
+        yAxis: { type: 'value', name: '入场次数' },
+        series: [{
+            type: 'bar', data: c.hour_series,
+            itemStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: '#4facfe' }, { offset: 1, color: '#00f2fe' }
+            ]), borderRadius: [4, 4, 0, 0] },
+            barWidth: '60%'
+        }]
+    });
+}
+</script>
+{% endblock %}
